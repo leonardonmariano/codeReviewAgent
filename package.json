@@ -4,7 +4,7 @@
   "description": "AI-powered code review using Claude. Acts like a senior developer reviewing your PRs.",
   "main": "dist/index.js",
   "scripts": {
-    "build": "esbuild src/index.ts --bundle --platform=node --target=node20 --outfile=dist/index.js --minify --external:@actions/core --external:@actions/github",
+    "build": "esbuild src/index.ts --bundle --platform=node --target=node20 --outfile=dist/index.js --minify",
     "build:debug": "esbuild src/index.ts --bundle --platform=node --target=node20 --outfile=dist/index.js --sourcemap",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -14,7 +14,7 @@
     "format": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\"",
     "format:check": "prettier --check \"src/**/*.ts\" \"tests/**/*.ts\"",
     "typecheck": "tsc --noEmit",
-    "prebuild": "rm -rf dist && mkdir -p dist",
+    "prebuild": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\"",
     "simulate": "tsx scripts/simulate.ts",
     "simulate:mock": "tsx scripts/simulate-mock.ts"
   },

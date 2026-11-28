@@ -1,0 +1,6 @@
+# Keep LF line endings in the repository and in every checkout, so a build on Windows
+# produces the same dist/index.js as the CI build on Linux.
+* text=auto eol=lf
+
+# The bundle is generated: hide it from diffs and language statistics.
+dist/** -diff linguist-generated=true

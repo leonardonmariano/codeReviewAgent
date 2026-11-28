@@ -1,16 +1,54 @@
 import * as github from '@actions/github';
 import type { PRContext, FileChange, CommitInfo, InlineComment, CommitState } from './types';
 import { BOT_COMMENT_MARKER } from './prompt';
-import { ReviewBotError } from './types';
 
 type Octokit = ReturnType<typeof github.getOctokit>;
 
+export const COMMIT_STATUS_CONTEXT = 'pr-review-bot / ai-review';
+
+const IGNORED_FILE_NAMES = new Set([
+  'package-lock.json',
+  'npm-shrinkwrap.json',
+  'yarn.lock',
+  'pnpm-lock.yaml',
+  'bun.lock',
+  'bun.lockb',
+  'composer.lock',
+  'gemfile.lock',
+  'poetry.lock',
+  'pipfile.lock',
+  'uv.lock',
+  'cargo.lock',
+  'go.sum',
+]);
+
 const IGNORED_EXTENSIONS = new Set([
-  'lock', 'snap', 'min.js', 'min.css', 'map',
-  'png', 'jpg', 'jpeg', 'gif', 'svg', 'ico', 'webp', 'bmp',
-  'ttf', 'woff', 'woff2', 'eot', 'otf',
-  'pdf', 'zip', 'tar', 'gz', 'rar',
-  'mp3', 'mp4', 'wav', 'avi', 'mov',
+  'lock',
+  'snap',
+  'map',
+  'png',
+  'jpg',
+  'jpeg',
+  'gif',
+  'svg',
+  'ico',
+  'webp',
+  'bmp',
+  'ttf',
+  'woff',
+  'woff2',
+  'eot',
+  'otf',
+  'pdf',
+  'zip',
+  'tar',
+  'gz',
+  'rar',
+  'mp3',
+  'mp4',
+  'wav',
+  'avi',
+  'mov',
 ]);
 
 const IGNORED_PATH_PATTERNS = [
@@ -26,7 +64,24 @@ const IGNORED_PATH_PATTERNS = [
   /\.min\./,
 ];
 
-export class GitHubClient {
+/** The GitHub operations the action performs; implemented by GitHubClient. */
+export interface GitHubApi {
+  fetchPRContext(
+    pullNumber: number,
+    maxFiles: number,
+    maxDiffLines: number,
+    ignoredPatterns: readonly RegExp[],
+  ): Promise<PRContext>;
+  upsertBotComment(pullNumber: number, body: string): Promise<void>;
+  createInlineComments(
+    pullNumber: number,
+    headSha: string,
+    comments: readonly InlineComment[],
+  ): Promise<void>;
+  setCommitStatus(sha: string, state: CommitState, description: string): Promise<void>;
+}
+
+export class GitHubClient implements GitHubApi {
   private readonly octokit: Octokit;
   private readonly owner: string;
   private readonly repo: string;
@@ -41,7 +96,7 @@ export class GitHubClient {
     pullNumber: number,
     maxFiles: number,
     maxDiffLines: number,
-    ignoredPatterns: readonly string[],
+    ignoredPatterns: readonly RegExp[],
   ): Promise<PRContext> {
     const [prData, filesData, commitsData] = await Promise.all([
       this.octokit.rest.pulls.get({ owner: this.owner, repo: this.repo, pull_number: pullNumber }),
@@ -60,15 +115,16 @@ export class GitHubClient {
     ]);
 
     const pr = prData.data;
-    const customPatterns = ignoredPatterns.map((p) => new RegExp(p));
 
     const allFiles: FileChange[] = filesData.data
-      .filter((f) => !this.shouldIgnoreFile(f.filename, customPatterns))
+      .filter((f) => !isIgnoredFile(f.filename, ignoredPatterns))
       .map((f) => {
         const rawPatch = f.patch ?? '';
         const lines = rawPatch.split('\n');
         const isTruncated = lines.length > maxDiffLines;
-        const patch = isTruncated ? lines.slice(0, maxDiffLines).join('\n') + '\n... (diff truncated)' : rawPatch;
+        const patch = isTruncated
+          ? lines.slice(0, maxDiffLines).join('\n') + '\n... (diff truncated)'
+          : rawPatch;
 
         return {
           filename: f.filename,
@@ -164,41 +220,23 @@ export class GitHubClient {
       sha,
       state,
       description: description.slice(0, 140),
-      context: 'pr-review-bot / ai-review',
+      context: COMMIT_STATUS_CONTEXT,
     });
-  }
-
-  private shouldIgnoreFile(filename: string, customPatterns: RegExp[]): boolean {
-    const ext = filename.split('.').slice(1).join('.');
-    if (IGNORED_EXTENSIONS.has(ext)) return true;
-
-    for (const pattern of IGNORED_PATH_PATTERNS) {
-      if (pattern.test(filename)) return true;
-    }
-
-    for (const pattern of customPatterns) {
-      if (pattern.test(filename)) return true;
-    }
-
-    return false;
   }
 }
 
-export function getRepoContext(): { owner: string; repo: string; pullNumber: number } {
-  const context = github.context;
+/**
+ * Decides whether a changed file is left out of the review: lock files, binaries and
+ * media, build output, minified or generated files, and the user's own patterns.
+ */
+export function isIgnoredFile(filename: string, customPatterns: readonly RegExp[]): boolean {
+  const basename = (filename.split('/').pop() ?? filename).toLowerCase();
+  if (IGNORED_FILE_NAMES.has(basename)) return true;
 
-  if (context.eventName !== 'pull_request' && context.eventName !== 'pull_request_target') {
-    throw new ReviewBotError('parse_error', `Unsupported event: ${context.eventName}`);
-  }
+  const dot = basename.lastIndexOf('.');
+  const extension = dot > 0 ? basename.slice(dot + 1) : '';
+  if (IGNORED_EXTENSIONS.has(extension)) return true;
 
-  const pullNumber = context.payload.pull_request?.number;
-  if (!pullNumber) {
-    throw new ReviewBotError('parse_error', 'Could not determine PR number from event payload');
-  }
-
-  return {
-    owner: context.repo.owner,
-    repo: context.repo.repo,
-    pullNumber,
-  };
+  if (IGNORED_PATH_PATTERNS.some((pattern) => pattern.test(filename))) return true;
+  return customPatterns.some((pattern) => pattern.test(filename));
 }

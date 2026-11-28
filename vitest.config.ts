@@ -9,6 +9,8 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'lcov'],
       include: ['src/**/*.ts'],
+      // index.ts only wires @actions/* into run(); run.ts holds the logic and is unit
+      // tested, and tests/dist.test.ts runs the bundled entry point end to end.
       exclude: ['src/index.ts'],
     },
   },

@@ -1,4 +1,5 @@
 import type { ReviewResult, Verdict, InlineComment } from './types';
+import { ReviewBotError } from './types';
 
 interface RawInlineComment {
   path: unknown;
@@ -30,16 +31,22 @@ export function parseReview(content: string, durationMs: number): ReviewResult {
   };
 }
 
+// A review without a score or verdict is unusable. Failing here keeps a malformed or
+// cut-off answer from being published as an approval.
 function extractScore(content: string): number {
   const match = SECTION_REGEX.score.exec(content);
-  if (!match?.[1]) return 5;
+  if (!match?.[1]) {
+    throw new ReviewBotError('parse_error', 'The review has no "**Score:** N/10" line.');
+  }
   const raw = parseInt(match[1], 10);
   return Math.min(10, Math.max(1, raw));
 }
 
 function extractVerdict(content: string): Verdict {
   const match = SECTION_REGEX.verdict.exec(content);
-  if (!match?.[1]) return 'APPROVED_WITH_SUGGESTIONS';
+  if (!match?.[1]) {
+    throw new ReviewBotError('parse_error', 'The review has no "**Veredicto:**" line.');
+  }
 
   const raw = match[1];
   if (raw === 'APPROVED') return 'APPROVED';
@@ -118,7 +125,7 @@ ${reviewContent}
 
 ---
 
-<sub>🕐 Reviewed at ${now} • Powered by [Claude](https://www.anthropic.com) via [PR Review Bot](https://github.com/marketplace)</sub>`;
+<sub>🕐 Reviewed at ${now} • Powered by [Claude](https://www.anthropic.com) via [PR Review Bot](https://github.com/leonardonmariano/codeReviewAgent)</sub>`;
 }
 
 export function verdictToEmoji(verdict: Verdict): string {

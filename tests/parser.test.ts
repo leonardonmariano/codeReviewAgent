@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { parseReview, buildCommentBody, verdictToEmoji } from '../src/parser';
+import { ReviewBotError } from '../src/types';
 
 const FULL_REVIEW = `## 📋 Resumo
 This PR adds a login endpoint. Overall quality is good.
@@ -75,14 +76,21 @@ describe('parseReview', () => {
     expect(result.rawContent).toBe(FULL_REVIEW);
   });
 
-  it('defaults score to 5 when missing', () => {
-    const result = parseReview('No score here', 1000);
-    expect(result.score).toBe(5);
+  it('fails instead of approving when the score is missing', () => {
+    const content = FULL_REVIEW.replace('**Score:** 7/10', '');
+    expect(() => parseReview(content, 1000)).toThrow(ReviewBotError);
+    expect(() => parseReview(content, 1000)).toThrow(/Score/);
   });
 
-  it('defaults verdict to APPROVED_WITH_SUGGESTIONS when missing', () => {
-    const result = parseReview('No verdict here', 1000);
-    expect(result.verdict).toBe('APPROVED_WITH_SUGGESTIONS');
+  it('fails instead of approving when the verdict is missing', () => {
+    const content = FULL_REVIEW.replace('**Veredicto:** APPROVED_WITH_SUGGESTIONS', '');
+    expect(() => parseReview(content, 1000)).toThrow(ReviewBotError);
+    expect(() => parseReview(content, 1000)).toThrow(/Veredicto/);
+  });
+
+  it('fails on a response cut off before the final evaluation', () => {
+    const cutOff = FULL_REVIEW.slice(0, FULL_REVIEW.indexOf('## 📊 Avaliação Final'));
+    expect(() => parseReview(cutOff, 1000)).toThrow(ReviewBotError);
   });
 
   it('returns 0 critical issues when section says nenhum', () => {
@@ -150,6 +158,11 @@ describe('buildCommentBody', () => {
   it('includes review content', () => {
     const body = buildCommentBody('my review here', '<!-- marker -->');
     expect(body).toContain('my review here');
+  });
+
+  it('links to the project repository', () => {
+    const body = buildCommentBody('content', '<!-- marker -->');
+    expect(body).toContain('https://github.com/leonardonmariano/codeReviewAgent');
   });
 
   it('includes timestamp', () => {

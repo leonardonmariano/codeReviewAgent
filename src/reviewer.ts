@@ -5,13 +5,13 @@ import { buildSystemPrompt, buildUserPrompt } from './prompt';
 import { parseReview } from './parser';
 
 const MODEL = 'claude-sonnet-4-6';
-const MAX_TOKENS = 4096;
+export const MAX_TOKENS = 16000;
 const MAX_RETRIES = 3;
 const BASE_DELAY_MS = 1000;
 
 export async function runReview(context: PRContext, inputs: ActionInputs): Promise<ReviewResult> {
   if (context.files.length === 0) {
-    throw new ReviewBotError('no_diff', 'No reviewable files found in this PR', false);
+    throw new ReviewBotError('no_diff', 'No reviewable files found in this PR');
   }
 
   const client = new Anthropic({ apiKey: inputs.anthropicApiKey });
@@ -38,6 +38,10 @@ async function callClaudeWithRetry(
     try {
       return await callClaude(client, context, inputs);
     } catch (err) {
+      // Our own errors describe a complete answer that cannot be used (cut off, refused,
+      // empty). Asking again would cost the same and very likely fail the same way.
+      if (err instanceof ReviewBotError) throw err;
+
       lastError = err instanceof Error ? err : new Error(String(err));
 
       if (isRateLimitError(err)) {
@@ -47,7 +51,7 @@ async function callClaudeWithRetry(
       }
 
       if (isNonRetryableError(err)) {
-        throw new ReviewBotError('api_error', lastError.message, false);
+        throw new ReviewBotError('api_error', lastError.message);
       }
     }
   }
@@ -55,7 +59,6 @@ async function callClaudeWithRetry(
   throw new ReviewBotError(
     'api_error',
     `Claude API failed after ${MAX_RETRIES} attempts: ${lastError?.message ?? 'unknown error'}`,
-    false,
   );
 }
 
@@ -76,9 +79,22 @@ async function callClaude(
     ],
   });
 
+  if (message.stop_reason === 'max_tokens') {
+    throw new ReviewBotError(
+      'truncated_response',
+      `Claude's answer was cut off at the ${MAX_TOKENS}-token limit, so the review was not ` +
+        'published. Try lowering max-files or max-diff-lines.',
+    );
+  }
+
+  // `refusal` is newer than this SDK's type definitions, so compare it as a plain string.
+  if ((message.stop_reason as string | null) === 'refusal') {
+    throw new ReviewBotError('api_error', 'Claude declined to review this pull request.');
+  }
+
   const textBlock = message.content.find((b) => b.type === 'text');
   if (!textBlock || textBlock.type !== 'text') {
-    throw new ReviewBotError('parse_error', 'Claude returned no text content', false);
+    throw new ReviewBotError('parse_error', 'Claude returned no text content');
   }
 
   return textBlock.text;

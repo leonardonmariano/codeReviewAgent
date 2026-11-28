@@ -1,10 +1,12 @@
+export type SeverityThreshold = 'critical' | 'warning';
+
 export interface ActionInputs {
   readonly githubToken: string;
   readonly anthropicApiKey: string;
   readonly maxFiles: number;
   readonly maxDiffLines: number;
-  readonly severityThreshold: 'critical' | 'warning';
-  readonly ignoredPatterns: readonly string[];
+  readonly severityThreshold: SeverityThreshold;
+  readonly ignoredPatterns: readonly RegExp[];
 }
 
 export interface PRContext {
@@ -65,17 +67,18 @@ export interface ReviewResult {
   readonly durationMs: number;
 }
 
-export interface ReviewError {
-  readonly type: 'api_error' | 'parse_error' | 'no_diff' | 'rate_limit';
-  readonly message: string;
-  readonly retryable: boolean;
-}
+export type ReviewErrorType =
+  | 'api_error'
+  | 'parse_error'
+  | 'truncated_response'
+  | 'no_diff'
+  | 'config_error'
+  | 'unsupported_event';
 
 export class ReviewBotError extends Error {
   constructor(
-    public readonly type: ReviewError['type'],
+    public readonly type: ReviewErrorType,
     message: string,
-    public readonly retryable: boolean = false,
   ) {
     super(message);
     this.name = 'ReviewBotError';

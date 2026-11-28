@@ -14,7 +14,7 @@ vi.mock('@anthropic-ai/sdk', () => {
   return { default: MockAnthropic };
 });
 
-import { runReview } from '../src/reviewer';
+import { runReview, MAX_TOKENS } from '../src/reviewer';
 import Anthropic from '@anthropic-ai/sdk';
 import type { PRContext, ActionInputs } from '../src/types';
 import { ReviewBotError } from '../src/types';
@@ -86,6 +86,7 @@ const mockInputs: ActionInputs = {
   ignoredPatterns: [],
 };
 
+
 describe('runReview', () => {
   let createMock: ReturnType<typeof vi.fn>;
 
@@ -130,5 +131,44 @@ describe('runReview', () => {
     const result = await runReview(mockContext, mockInputs);
     expect(result.verdict).toBe('APPROVED');
     expect(createMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails without retrying when the answer is cut off at max_tokens', async () => {
+    createMock.mockResolvedValue({
+      stop_reason: 'max_tokens',
+      content: [{ type: 'text', text: VALID_REVIEW.slice(0, 200) }],
+    });
+
+    await expect(runReview(mockContext, mockInputs)).rejects.toMatchObject({
+      type: 'truncated_response',
+    });
+    expect(createMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for a generous max_tokens budget', async () => {
+    createMock.mockResolvedValueOnce({ stop_reason: 'end_turn', content: [{ type: 'text', text: VALID_REVIEW }] });
+    await runReview(mockContext, mockInputs);
+    expect(createMock).toHaveBeenCalledWith(expect.objectContaining({ max_tokens: MAX_TOKENS }));
+    expect(MAX_TOKENS).toBeGreaterThanOrEqual(16000);
+  });
+
+  it('fails without retrying when Claude refuses', async () => {
+    createMock.mockResolvedValue({ stop_reason: 'refusal', content: [] });
+    await expect(runReview(mockContext, mockInputs)).rejects.toThrow(/declined/);
+    expect(createMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails without retrying when the answer has no text', async () => {
+    createMock.mockResolvedValue({ stop_reason: 'end_turn', content: [] });
+    await expect(runReview(mockContext, mockInputs)).rejects.toMatchObject({ type: 'parse_error' });
+    expect(createMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails instead of approving when the answer has no verdict', async () => {
+    createMock.mockResolvedValueOnce({
+      stop_reason: 'end_turn',
+      content: [{ type: 'text', text: 'Looks fine to me.' }],
+    });
+    await expect(runReview(mockContext, mockInputs)).rejects.toMatchObject({ type: 'parse_error' });
   });
 });

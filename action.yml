@@ -8,7 +8,7 @@ branding:
 
 inputs:
   github-token:
-    description: 'GitHub token for posting comments and setting commit status. Use ${{ secrets.GITHUB_TOKEN }}.'
+    description: 'GitHub token for posting comments and setting the commit status. Pass the workflow token, secrets.GITHUB_TOKEN.'
     required: true
 
   anthropic-api-key:

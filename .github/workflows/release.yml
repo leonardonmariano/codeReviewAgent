@@ -1,16 +1,20 @@
 name: Release
 
+# Runs when a full version tag such as v1.2.3 is pushed. The tagged commit must already
+# contain an up-to-date dist/ (the Test workflow checks this on every PR). The job then
+# publishes a GitHub Release and moves the major tag (v1) to the new version, which is
+# the tag users reference in `uses: leonardonmariano/codeReviewAgent@v1`.
 on:
   push:
     tags:
-      - 'v*'
+      - 'v[0-9]+.[0-9]+.[0-9]+'
 
 permissions:
   contents: write
 
 jobs:
   release:
-    name: Build & Release
+    name: Verify & Release
     runs-on: ubuntu-latest
 
     steps:
@@ -28,22 +32,29 @@ jobs:
       - name: Type check
         run: npm run typecheck
 
+      - name: Lint
+        run: npm run lint
+
       - name: Test
-        run: npm run test
+        run: npm test
 
       - name: Build
         run: npm run build
 
-      - name: Commit dist
+      - name: Verify the tagged dist is up to date
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add dist/index.js
-          git diff --staged --quiet || git commit -m "chore: build dist for ${{ github.ref_name }}"
-          git push origin HEAD:main || true
+          if [[ -n "$(git status --porcelain dist/)" ]]; then
+            echo "::error::dist/index.js at ${GITHUB_REF_NAME} does not match the source. Run 'npm run build', commit, and tag again."
+            exit 1
+          fi
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: dist/index.js
+
+      - name: Move the major version tag
+        run: |
+          MAJOR="${GITHUB_REF_NAME%%.*}"
+          git tag -f "$MAJOR" "$GITHUB_SHA"
+          git push -f origin "refs/tags/$MAJOR"

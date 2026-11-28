@@ -16,17 +16,17 @@ inputs:
     required: true
 
   max-files:
-    description: 'Maximum number of files to include in the review. Files beyond this limit are skipped.'
+    description: 'Maximum number of files to include in the review (1-100). Files beyond this limit are skipped.'
     required: false
     default: '30'
 
   max-diff-lines:
-    description: 'Maximum number of diff lines per file. Larger diffs are truncated with a notice.'
+    description: 'Maximum number of diff lines per file (1-5000). Larger diffs are truncated with a notice.'
     required: false
     default: '500'
 
   severity-threshold:
-    description: 'Minimum severity level to report. "critical" only shows blocking issues; "warning" shows all issues.'
+    description: 'Minimum severity to report: "critical" reports blocking issues only; "warning" also reports non-blocking improvements.'
     required: false
     default: 'warning'
 
@@ -41,6 +41,9 @@ inputs:
     default: ''
 
 outputs:
+  skipped:
+    description: 'true when no review ran (pull request from a fork, draft, or no reviewable files), otherwise false.'
+
   verdict:
     description: 'Review verdict: APPROVED, APPROVED_WITH_SUGGESTIONS, or CHANGES_REQUESTED.'
 
